@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { colors, fonts, rtl } from "./theme";
+import { useTheme } from "./context";
+import { fonts, rtl } from "./theme";
 
 export function Screen({
   title,
@@ -12,11 +13,12 @@ export function Screen({
   subtitle?: string;
   children: ReactNode;
 }) {
+  const { colors } = useTheme();
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        <Text style={[styles.title, { color: colors.greenDeep }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.subtitle, { color: colors.muted }]}>{subtitle}</Text> : null}
       </View>
       {children}
     </SafeAreaView>
@@ -32,15 +34,25 @@ export function Choice({
   active: boolean;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.chip, active && styles.chipOn, pressed && styles.pressed]}>
-      <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.chip,
+        { borderColor: colors.line, backgroundColor: colors.card },
+        active && { backgroundColor: colors.green, borderColor: colors.green },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text style={[styles.chipText, { color: active ? colors.onGreen : colors.ink }]}>{label}</Text>
     </Pressable>
   );
 }
 
 export function SectionLabel({ children }: { children: string }) {
-  return <Text style={styles.section}>{children}</Text>;
+  const { colors } = useTheme();
+  return <Text style={[styles.section, { color: colors.greenDeep }]}>{children}</Text>;
 }
 
 export function SettingRow({
@@ -52,12 +64,21 @@ export function SettingRow({
   value: string;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}>
-      <Text style={styles.settingChevron}>‹</Text>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.settingRow,
+        { backgroundColor: colors.card, borderColor: colors.line },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text style={[styles.settingChevron, { color: colors.gold }]}>‹</Text>
       <View style={styles.settingText}>
-        <Text style={styles.settingLabel}>{label}</Text>
-        <Text style={styles.settingValue}>{value}</Text>
+        <Text style={[styles.settingLabel, { color: colors.muted }]}>{label}</Text>
+        <Text style={[styles.settingValue, { color: colors.ink }]}>{value}</Text>
       </View>
     </Pressable>
   );
@@ -72,25 +93,30 @@ export function PrimaryButton({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, disabled && styles.buttonDisabled, pressed && !disabled && styles.pressed]}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: colors.green },
+        disabled && styles.buttonDisabled,
+        pressed && !disabled && styles.pressed,
+      ]}
     >
-      <Text style={styles.buttonText}>{label}</Text>
+      <Text style={[styles.buttonText, { color: colors.onGreen }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1 },
   header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
   title: {
     ...rtl,
     fontSize: 28,
-    color: colors.greenDeep,
     fontFamily: fonts.bold,
     lineHeight: 42,
     includeFontPadding: true,
@@ -98,7 +124,6 @@ const styles = StyleSheet.create({
   subtitle: {
     ...rtl,
     marginTop: 4,
-    color: colors.muted,
     fontSize: 14,
     fontFamily: fonts.body,
     lineHeight: 24,
@@ -106,20 +131,15 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  chipOn: { backgroundColor: colors.green, borderColor: colors.green },
-  chipText: { color: colors.ink, fontSize: 14, fontFamily: fonts.body },
-  chipTextOn: { color: "#f7f3ea" },
+  chipText: { fontSize: 14, fontFamily: fonts.body },
   section: {
     ...rtl,
     marginTop: 8,
     fontSize: 16,
-    color: colors.greenDeep,
     fontFamily: fonts.bold,
     lineHeight: 28,
     includeFontPadding: true,
@@ -127,20 +147,18 @@ const styles = StyleSheet.create({
   settingRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 10,
   },
   settingText: { flex: 1 },
-  settingLabel: { ...rtl, color: colors.muted, fontSize: 13, fontFamily: fonts.body },
-  settingValue: { ...rtl, color: colors.ink, fontSize: 16, fontWeight: "600", fontFamily: fonts.body, marginTop: 2 },
-  settingChevron: { color: colors.gold, fontSize: 22, lineHeight: 24 },
-  button: { backgroundColor: colors.green, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  settingLabel: { ...rtl, fontSize: 13, fontFamily: fonts.body },
+  settingValue: { ...rtl, fontSize: 16, fontWeight: "600", fontFamily: fonts.body, marginTop: 2 },
+  settingChevron: { fontSize: 22, lineHeight: 24 },
+  button: { borderRadius: 12, paddingVertical: 12, alignItems: "center" },
   buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: "#f7f3ea", fontSize: 16, fontWeight: "700", fontFamily: fonts.body },
+  buttonText: { fontSize: 16, fontWeight: "700", fontFamily: fonts.body },
   pressed: { opacity: 0.82 },
 });

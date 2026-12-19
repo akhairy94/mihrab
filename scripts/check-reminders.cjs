@@ -46,11 +46,16 @@ const popups = require("../assets/hisn-popups.json");
 const stubs = {
   "expo-notifications": notifications,
   "react-native": { Platform: { OS: "android" } },
+  "./format": { arabicNumber: (value) => String(value).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[Number(d)]) },
   "./hisn": { popupAdhkar: popups },
   "./prayer": {
     addDays: (date, offset) => new Date(date.getTime() + offset * 86400000),
-    dayTimes: (_settings, date) => ({ prayers: [{ key: "fajr", at: new Date(date.getTime() + 3600000) }] }),
-    prayerNames: { fajr: "الفجر" },
+    dayTimes: (_settings, date) => ({
+      prayers: [
+        { key: "fajr", at: new Date(date.getTime() + 3600000) },
+      ],
+    }),
+    prayerNames: { fajr: "الفجر", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" },
   },
 };
 const exportsObject = {};
@@ -100,32 +105,49 @@ async function main() {
   assert.equal(pending.size, 0);
 
   await rescheduleAll({ ...noLocation, latitude: 30, longitude: 31, notifyAdhan: true, notifyPrepare: true });
-  assert.equal(pending.size, 5, "one dhikr and two kinds of prayer alerts for two days");
+  assert.equal(pending.size, 29, "one dhikr and two kinds of prayer alerts for 14 days on Android");
   const prepare = [...pending.values()].find((item) => item.content.data.kind === "prepare");
   const adhan = [...pending.values()].find((item) => item.content.data.kind === "adhan");
   assert.equal(adhan.trigger.date - prepare.trigger.date, 300_000);
   assert.equal(prepare.content.sound, "mihrab_preparation.wav");
-  assert.equal(adhan.content.sound, "mihrab_adhan.mp3");
+  assert.equal(adhan.content.sound, false, "Android adhan audio is owned by AdhanPlayerService");
   assert.equal(channels.get(prepare.trigger.channelId).sound, prepare.content.sound);
-  assert.equal(channels.get(adhan.trigger.channelId).sound, adhan.content.sound);
+  assert.equal(channels.get(adhan.trigger.channelId).sound, null);
   assert.notEqual(prepare.trigger.channelId, adhan.trigger.channelId);
   assert.match(adhan.identifier, /-approximate$/);
   assert.equal(await requestDhikrExactTiming(), true);
   await rescheduleAll({ ...noLocation, latitude: 30, longitude: 31, notifyAdhan: true, notifyPrepare: true });
-  assert.equal(pending.size, 5);
+  assert.equal(pending.size, 29);
   assert.ok([...pending.keys()].filter((id) => id.startsWith("mihrab-prayer-")).every((id) => id.endsWith("-exact")));
   await testDhikr();
   assert.equal(scheduled.at(-1).trigger.channelId, "dhikr-reminders");
   assert.equal(scheduled.at(-1).content.data.rotation, "test");
-  assert.equal(pending.size, 5, "test notification leaves the saved schedule alone");
+  assert.equal(pending.size, 29, "test notification leaves the saved schedule alone");
   assert.ok([...pending.values()].filter((item) => item.identifier.startsWith("mihrab-prayer-"))
     .every((item) => item.content.data.rotation === undefined), "rotation must not affect prayer alerts");
+
+  await rescheduleAll({ ...noLocation, latitude: 30, longitude: 31, notifyAdhan: true, notifyPrepare: true, prepareMinutes: 15 });
+  const prepare15 = [...pending.values()].find((item) => item.content.data.kind === "prepare");
+  const adhan15 = [...pending.values()].find((item) => item.content.data.kind === "adhan");
+  assert.equal(adhan15.trigger.date - prepare15.trigger.date, 900_000, "custom 15-minute prepare lead time");
+
+  await rescheduleAll({
+    ...noLocation,
+    latitude: 30,
+    longitude: 31,
+    notifyAdhan: true,
+    notifyPrepare: true,
+    prayerAlerts: { fajr: false, dhuhr: true, asr: true, maghrib: true, isha: true },
+  });
+  assert.equal(pending.size, 1, "disabling fajr skips fajr prayer alerts while keeping dhikr");
 
   stubs["react-native"].Platform.OS = "ios";
   await rescheduleAll(noLocation);
   assert.deepEqual([...pending.keys()], ["mihrab-dhikr-10"]);
   assert.equal(pending.get("mihrab-dhikr-10").content.data.rotation, undefined);
-  console.log("Reminder scheduling: rotation payload, migration, timing permissions, interval, disable, prayer alerts, and iOS fallback passed.");
+  await rescheduleAll({ ...noLocation, latitude: 30, longitude: 31, notifyAdhan: true, notifyPrepare: true });
+  assert.equal(pending.size, 11, "one dhikr and two kinds of prayer alerts for 5 days on iOS");
+  console.log("Reminder scheduling: rotation payload, migration, timing permissions, interval, disable, per-prayer, lead time, and 14d Android / 5d iOS alerts passed.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

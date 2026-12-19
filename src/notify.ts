@@ -1,9 +1,10 @@
 import * as Notifications from "expo-notifications";
 import { AndroidImportance, AndroidNotificationVisibility } from "expo-notifications";
 import { Platform } from "react-native";
+import { arabicNumber } from "./format";
 import { popupAdhkar } from "./hisn";
 import { addDays, dayTimes, prayerNames, type PrayerSlot } from "./prayer";
-import type { AppSettings } from "./types";
+import type { AppSettings, PrayerKey } from "./types";
 
 const prepareChannel = "worship-prepare-v1";
 // Silent channel: Android plays the full recording via AdhanPlayerService.
@@ -57,10 +58,16 @@ async function hasPermission(request: boolean) {
   return (await Notifications.requestPermissionsAsync()).granted;
 }
 
+function iosDhikrPhrase(): string {
+  if (popupPhrases.length === 0) return dhikrBody;
+  const slot = Math.floor(Date.now() / (60 * 60_000));
+  return popupPhrases[slot % popupPhrases.length];
+}
+
 function dhikrContent(rotation: "scheduled" | "test") {
   return {
     title: dhikrTitle,
-    body: Platform.OS === "android" ? popupPhrases[0] : dhikrBody,
+    body: Platform.OS === "android" ? popupPhrases[0] : iosDhikrPhrase(),
     data: Platform.OS === "android"
       ? { kind: "dhikr-reminder", rotation, phrases: popupPhrases }
       : { kind: "dhikr-reminder" },
@@ -116,17 +123,47 @@ export async function testDhikr(): Promise<string> {
   }
 }
 
-function prayerRequest(prayer: PrayerSlot, kind: "prepare" | "adhan", timing: string): Request & { identifier: string } {
+export async function testAdhan(): Promise<string> {
+  if (Platform.OS === "web") return "تجربة الأذان متاحة بعد تثبيت التطبيق على الهاتف.";
+  try {
+    await ensureChannels();
+    if (!await hasPermission(true)) return "اسمح بإشعارات محراب من إعدادات الهاتف ثم أعد التجربة.";
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: "تجربة الأذان",
+        body: "حي على الصلاة",
+        data: { kind: "adhan", test: true },
+        sound: Platform.OS === "android" ? false : "default",
+      },
+      trigger: Platform.OS === "android" ? { channelId: adhanChannel } : null,
+    });
+    return Platform.OS === "android"
+      ? "بدأ تشغيل الأذان. اضغط على إشعار الأذان لإيقافه."
+      : "أُرسل تنبيه أذان تجريبي.";
+  } catch {
+    return "تعذّر تشغيل الأذان التجريبي.";
+  }
+}
+
+function prayerRequest(
+  prayer: PrayerSlot,
+  kind: "prepare" | "adhan",
+  timing: string,
+  prepareMinutes: number,
+): Request & { identifier: string } {
   const prepare = kind === "prepare";
-  const date = new Date(prayer.at.getTime() - (prepare ? 300_000 : 0));
+  const leadMs = prepare ? prepareMinutes * 60_000 : 0;
+  const date = new Date(prayer.at.getTime() - leadMs);
+  const minuteUnit = prepareMinutes <= 10 ? "دقائق" : "دقيقة";
   return {
     identifier: `mihrab-prayer-${kind}-${prayer.key}-${date.getTime()}-audio-v2${timing}`,
     content: {
       title: `${prepare ? "الاستعداد لصلاة" : "أذان"} ${prayerNames[prayer.key]}`,
-      body: prepare ? "الأذان بعد ٥ دقائق" : "حي على الصلاة",
+      body: prepare ? `الأذان بعد ${arabicNumber(prepareMinutes)} ${minuteUnit}` : "حي على الصلاة",
       data: { kind, prayer: prayer.key },
       // Android adhan audio is owned by AdhanPlayerService (full length, non-interruptible).
-      sound: prepare ? prepareSound : Platform.OS === "android" ? false : "default",
+      // iOS caps notification sounds at 30s, so it uses the bundled preparation clip when not Android.
+      sound: prepare ? prepareSound : Platform.OS === "android" ? false : prepareSound,
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -137,16 +174,43 @@ function prayerRequest(prayer: PrayerSlot, kind: "prepare" | "adhan", timing: st
   };
 }
 
+function dailyAdhkarRequest(
+  session: "morning" | "evening",
+  at: Date,
+  timing: string,
+): Request & { identifier: string } {
+  const isMorning = session === "morning";
+  return {
+    identifier: `mihrab-daily-${session}-${at.getTime()}${timing}`,
+    content: {
+      title: isMorning ? "أذكار الصباح" : "أذكار المساء",
+      body: isMorning ? "ابدأ يومك بذكر الله" : "حصّن مساءك بذكر الله",
+      data: { kind: "daily-adhkar", session },
+      sound: "default",
+      priority: Notifications.AndroidNotificationPriority.HIGH,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: at,
+      channelId: dhikrChannel,
+    },
+  };
+}
+
 async function reconcile(settings: AppSettings) {
   if (Platform.OS === "web") return 0;
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const desired = new Map<string, Request>();
-  const hasPrayer = settings.latitude != null && settings.longitude != null && (settings.notifyPrepare || settings.notifyAdhan);
+  const hasCoordinates = settings.latitude != null && settings.longitude != null;
+  const hasPrayer = hasCoordinates && (settings.notifyPrepare || settings.notifyAdhan);
+  const hasDailyAdhkar = hasCoordinates && !!settings.notifyDailyAdhkar;
+  const prepareMinutes = settings.prepareMinutes ?? 5;
+  const isPrayerEnabled = (key: PrayerKey) => settings.prayerAlerts?.[key] ?? true;
 
-  if (hasPrayer || settings.notifyDhikr) {
+  if (hasPrayer || settings.notifyDhikr || hasDailyAdhkar) {
     await ensureChannels(); // Android requires a channel before the permission prompt.
   }
-  if ((hasPrayer || settings.notifyDhikr) && await hasPermission(!requestedThisSession)) {
+  if ((hasPrayer || settings.notifyDhikr || hasDailyAdhkar) && await hasPermission(!requestedThisSession)) {
     // Permission changes must replace prayer alarms as well as the dhikr timer.
     // Otherwise an existing identifier would retain its previous inexact alarm.
     const timing = Platform.OS === "android"
@@ -169,16 +233,39 @@ async function reconcile(settings: AppSettings) {
 
     const now = new Date();
     if (hasPrayer) {
-      for (const offset of [0, 1]) {
+      // Android supports up to 500 alarms (14 days = <= 140); iOS caps pending local notifications at 64 (5 days = <= 50).
+      const horizonDays = Platform.OS === "ios" ? 5 : 14;
+      for (let offset = 0; offset < horizonDays; offset += 1) {
         const times = dayTimes(settings, addDays(now, offset));
         if (!times) continue;
         for (const prayer of times.prayers) {
+          if (!isPrayerEnabled(prayer.key)) continue;
           for (const kind of ["prepare", "adhan"] as const) {
             if (kind === "prepare" ? !settings.notifyPrepare : !settings.notifyAdhan) continue;
-            if (prayer.at.getTime() - (kind === "prepare" ? 300_000 : 0) <= now.getTime() + 5000) continue;
-            const request = prayerRequest(prayer, kind, timing);
+            const leadMs = kind === "prepare" ? prepareMinutes * 60_000 : 0;
+            if (prayer.at.getTime() - leadMs <= now.getTime() + 5000) continue;
+            const request = prayerRequest(prayer, kind, timing, prepareMinutes);
             desired.set(request.identifier, request);
           }
+        }
+      }
+    }
+
+    if (hasDailyAdhkar) {
+      const adhkarHorizon = Platform.OS === "ios" ? 4 : 14;
+      for (let offset = 0; offset < adhkarHorizon; offset += 1) {
+        const times = dayTimes(settings, addDays(now, offset));
+        if (!times) continue;
+        const fajr = times.prayers.find((p) => p.key === "fajr");
+        const asr = times.prayers.find((p) => p.key === "asr");
+        const candidates: ["morning" | "evening", Date | undefined][] = [
+          ["morning", fajr ? new Date(fajr.at.getTime() + 20 * 60_000) : undefined],
+          ["evening", asr ? new Date(asr.at.getTime() + 20 * 60_000) : undefined],
+        ];
+        for (const [session, at] of candidates) {
+          if (!at || at.getTime() <= now.getTime() + 5000) continue;
+          const request = dailyAdhkarRequest(session, at, timing);
+          desired.set(request.identifier, request);
         }
       }
     }

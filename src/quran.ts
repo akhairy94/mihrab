@@ -1,4 +1,5 @@
 import madinah from "../assets/madinah-pages.json";
+import { normalizeArabic } from "./arabic";
 
 export type MushafLine = {
   kind: "empty" | "surah" | "basmala" | "ayah";
@@ -89,3 +90,48 @@ export const juzEntries = juzStartPages.map((page, index) => ({
   name: `الجزء ${juzNames[index]}`,
   page,
 }));
+
+export type VerseSearchHit = {
+  page: number;
+  surahName: string;
+  juz: string;
+  snippet: string;
+};
+
+let normalizedPagesCache: string[] | null = null;
+
+function getNormalizedPages(): string[] {
+  if (normalizedPagesCache) return normalizedPagesCache;
+  normalizedPagesCache = data.pages.map((lines) =>
+    normalizeArabic(
+      lines
+        .filter((line) => line.kind === "ayah")
+        .map((line) => line.text)
+        .join(" "),
+    ),
+  );
+  return normalizedPagesCache;
+}
+
+/** Search across all 604 bundled Madinah Mushaf pages using Arabic-normalized matching. */
+export function searchQuranPages(query: string, limit = 40): VerseSearchHit[] {
+  const needle = normalizeArabic(query);
+  if (needle.length < 2) return [];
+  const normalizedPages = getNormalizedPages();
+  const hits: VerseSearchHit[] = [];
+  for (let i = 0; i < normalizedPages.length && hits.length < limit; i += 1) {
+    if (!normalizedPages[i].includes(needle)) continue;
+    const page = i + 1;
+    const lines = data.pages[i];
+    const matchLine =
+      lines.find((line) => line.kind === "ayah" && normalizeArabic(line.text).includes(needle)) ??
+      lines.find((line) => line.kind === "ayah");
+    hits.push({
+      page,
+      surahName: surahForPage(page).name,
+      juz: juzTitle(page),
+      snippet: matchLine?.text ?? "",
+    });
+  }
+  return hits;
+}

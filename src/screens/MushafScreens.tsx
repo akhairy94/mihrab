@@ -3,6 +3,7 @@ import {
   FlatList,
   I18nManager,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,42 +14,65 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { Choice, Screen } from "../components";
-import { useApp } from "../context";
+import { normalizeArabic, toWesternDigits } from "../arabic";
+import { useApp, useTheme } from "../context";
 import { arabicNumber } from "../format";
 import { MushafSheet } from "../MushafSheet";
 import { openMushaf } from "../navigationRef";
-import { juzEntries, pageCount, surahs } from "../quran";
-import { colors, fonts, rtl } from "../theme";
+import { juzEntries, juzTitle, pageCount, searchQuranPages, surahForPage, surahs } from "../quran";
+import { fonts, mushafPalettes, rtl, type ThemeColors } from "../theme";
+import type { MushafTheme } from "../types";
 import type { RootStackParamList } from "../navigation";
 
 const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
 const viewabilityConfig = { itemVisiblePercentThreshold: 80 };
+const KEEP_AWAKE_TAG = "mihrab-mushaf-reader";
+const mushafThemeOrder: MushafTheme[] = ["paper", "sepia", "night"];
+const mushafThemeLabels: Record<MushafTheme, string> = {
+  paper: "ورقي",
+  sepia: "دافئ",
+  night: "ليلي",
+};
 
-type IndexTab = "surahs" | "juz" | "bookmarks";
+type IndexTab = "surahs" | "juz" | "verses" | "bookmarks";
 
 export function SurahListScreen() {
-  const { settings } = useApp();
+  const { settings, updateSettings } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [query, setQuery] = useState("");
+  const [verseQuery, setVerseQuery] = useState("");
   const [tab, setTab] = useState<IndexTab>("surahs");
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState("");
 
-  const needle = query.trim();
+  const needle = normalizeArabic(query);
   const filtered = useMemo(() => {
     if (!needle) return surahs;
     return surahs.filter(
-      (surah) => surah.name.includes(needle) || String(surah.number) === needle,
+      (surah) =>
+        normalizeArabic(surah.name).includes(needle) ||
+        String(surah.number) === needle,
     );
   }, [needle]);
 
+  const verseHits = useMemo(() => searchQuranPages(verseQuery, 50), [verseQuery]);
+
   const openJump = () => {
-    const page = Number(jumpValue);
+    const page = Number(toWesternDigits(jumpValue).trim());
     if (!Number.isFinite(page) || page < 1 || page > pageCount) return;
     setJumpOpen(false);
     setJumpValue("");
     openMushaf(Math.floor(page));
+  };
+
+  const removeBookmark = (pageToRemove: number) => {
+    updateSettings({
+      bookmarks: settings.bookmarks.filter((item) => item !== pageToRemove),
+    });
   };
 
   return (
@@ -56,6 +80,7 @@ export function SurahListScreen() {
       <View style={styles.tabs}>
         <Choice label="السور" active={tab === "surahs"} onPress={() => setTab("surahs")} />
         <Choice label="الأجزاء" active={tab === "juz"} onPress={() => setTab("juz")} />
+        <Choice label="الآيات" active={tab === "verses"} onPress={() => setTab("verses")} />
         <Choice label="المحفوظات" active={tab === "bookmarks"} onPress={() => setTab("bookmarks")} />
       </View>
 
@@ -64,6 +89,16 @@ export function SurahListScreen() {
           value={query}
           onChangeText={setQuery}
           placeholder="ابحث باسم السورة أو رقمها"
+          placeholderTextColor={colors.muted}
+          style={styles.search}
+        />
+      )}
+
+      {tab === "verses" && (
+        <TextInput
+          value={verseQuery}
+          onChangeText={setVerseQuery}
+          placeholder="ابحث بكلمة أو جزء من آية…"
           placeholderTextColor={colors.muted}
           style={styles.search}
         />
@@ -107,17 +142,56 @@ export function SurahListScreen() {
         />
       )}
 
+      {tab === "verses" && (
+        <FlatList
+          data={verseHits}
+          keyExtractor={(item) => String(item.page)}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {normalizeArabic(verseQuery).length < 2
+                ? "اكتب كلمتين أو حرفين على الأقل للبحث في آيات المصحف."
+                : "لا توجد نتائج مطابقة."}
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <Pressable style={({ pressed }) => [styles.verseHit, pressed && styles.pressed]} onPress={() => openMushaf(item.page)}>
+              <Text style={styles.verseSnippet} numberOfLines={2}>{item.snippet}</Text>
+              <Text style={styles.meta}>
+                {item.surahName} · {item.juz} · صفحة {arabicNumber(item.page)}
+              </Text>
+            </Pressable>
+          )}
+        />
+      )}
+
       {tab === "bookmarks" && (
         <FlatList
           data={[...settings.bookmarks].sort((a, b) => a - b)}
           keyExtractor={(item) => String(item)}
           contentContainerStyle={styles.list}
           ListEmptyComponent={<Text style={styles.empty}>لا محفوظات بعد. احفظ صفحة من القارئ.</Text>}
-          renderItem={({ item }) => (
-            <Pressable style={({ pressed }) => [styles.surah, pressed && styles.pressed]} onPress={() => openMushaf(item)}>
-              <Text style={styles.surahName}>صفحة {arabicNumber(item)}</Text>
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const surah = surahForPage(item);
+            return (
+              <View style={styles.bookmarkRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => removeBookmark(item)}
+                  style={({ pressed }) => [styles.removeBookmark, pressed && styles.pressed]}
+                >
+                  <Text style={styles.removeBookmarkText}>حذف</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.bookmarkMain, pressed && styles.pressed]}
+                  onPress={() => openMushaf(item)}
+                >
+                  <Text style={styles.surahName}>صفحة {arabicNumber(item)}</Text>
+                  <Text style={styles.meta}>{surah.name} · {juzTitle(item)}</Text>
+                </Pressable>
+              </View>
+            );
+          }}
         />
       )}
 
@@ -153,8 +227,17 @@ export function MushafPageScreen() {
 function MushafReader({ initialPage }: { initialPage: number }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { settings, updateSettings } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const mushafTheme: MushafTheme = settings.mushafTheme ?? "paper";
+  const palette = mushafPalettes[mushafTheme];
+  const cycleMushafTheme = () => {
+    const next = mushafThemeOrder[(mushafThemeOrder.indexOf(mushafTheme) + 1) % mushafThemeOrder.length];
+    updateSettings({ mushafTheme: next });
+  };
   const { width, height } = useWindowDimensions();
   const [pagerHeight, setPagerHeight] = useState(0);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
   const listRef = useRef<FlatList<number>>(null);
   const [page, setPage] = useState(initialPage);
   const bookmarked = settings.bookmarks.includes(page);
@@ -173,8 +256,14 @@ function MushafReader({ initialPage }: { initialPage: number }) {
 
   useEffect(() => {
     void ScreenOrientation.unlockAsync().catch(() => undefined);
+    if (Platform.OS !== "web") {
+      void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    }
     return () => {
       void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
+      if (Platform.OS !== "web") {
+        void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+      }
     };
   }, []);
 
@@ -188,7 +277,7 @@ function MushafReader({ initialPage }: { initialPage: number }) {
     : Math.min(pagerHeight - 4, sheetWidth * 2.05);
 
   return (
-    <SafeAreaView style={styles.reader} edges={["top", "bottom", "left", "right"]}>
+    <SafeAreaView style={[styles.reader, { backgroundColor: palette.paper }]} edges={["top", "bottom", "left", "right"]}>
       <FlatList
         ref={listRef}
         style={styles.pager}
@@ -210,51 +299,56 @@ function MushafReader({ initialPage }: { initialPage: number }) {
         initialNumToRender={3}
         maxToRenderPerBatch={3}
         renderItem={({ item }) => (
-          <View style={[styles.pageSlot, { width, height: pagerHeight }]}>
-            {sheetHeight > 72 && <MushafSheet page={item} width={sheetWidth} height={sheetHeight} />}
-          </View>
+          <Pressable
+            onPress={() => setToolbarVisible((value) => !value)}
+            style={[styles.pageSlot, { width, height: pagerHeight }]}
+          >
+            {sheetHeight > 72 && <MushafSheet page={item} width={sheetWidth} height={sheetHeight} theme={mushafTheme} />}
+          </Pressable>
         )}
       />
-      <View style={styles.toolbar}>
-        <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.toolbarButton}>
-          <Text style={styles.tool}>رجوع</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => navigation.popTo("Tabs", { screen: "Mushaf" })} style={styles.toolbarButton}>
-          <Text style={styles.tool}>فهرس السور</Text>
-        </Pressable>
-        <Text
-          accessibilityLabel={`صفحة ${arabicNumber(page)} من ${arabicNumber(pageCount)}`}
-          accessibilityHint="اسحب يمينًا للصفحة التالية ويسارًا للسابقة"
-          accessibilityRole="adjustable"
-          accessibilityActions={[{ name: "increment", label: "الصفحة التالية" }, { name: "decrement", label: "الصفحة السابقة" }]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            const next = page + (nativeEvent.actionName === "increment" ? 1 : -1);
-            if (next >= 1 && next <= pageCount) listRef.current?.scrollToIndex({ index: next - 1 });
-          }}
-          style={styles.pageNumber}
-        >
-          {arabicNumber(page)}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: bookmarked }}
-          style={[styles.toolbarButton, styles.bookmarkButton]}
-          onPress={() =>
-            updateSettings({
-              bookmarks: bookmarked
-                ? settings.bookmarks.filter((item) => item !== page)
-                : [...settings.bookmarks, page].sort((a, b) => a - b),
-            })
-          }
-        >
-          <Text style={styles.tool}>{bookmarked ? "محفوظة" : "حفظ الصفحة"}</Text>
-        </Pressable>
-      </View>
+      {toolbarVisible ? (
+        <View style={[styles.toolbar, { backgroundColor: palette.paper }]}>
+          <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.toolbarButton}>
+            <Text style={[styles.tool, { color: palette.frame }]}>رجوع</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={cycleMushafTheme} style={styles.toolbarButton}>
+            <Text style={[styles.tool, { color: palette.frame }]}>{mushafThemeLabels[mushafTheme]}</Text>
+          </Pressable>
+          <Text
+            accessibilityLabel={`صفحة ${arabicNumber(page)} من ${arabicNumber(pageCount)}`}
+            accessibilityHint="اسحب يمينًا للصفحة التالية ويسارًا للسابقة"
+            accessibilityRole="adjustable"
+            accessibilityActions={[{ name: "increment", label: "الصفحة التالية" }, { name: "decrement", label: "الصفحة السابقة" }]}
+            onAccessibilityAction={({ nativeEvent }) => {
+              const next = page + (nativeEvent.actionName === "increment" ? 1 : -1);
+              if (next >= 1 && next <= pageCount) listRef.current?.scrollToIndex({ index: next - 1 });
+            }}
+            style={[styles.pageNumber, { color: palette.ink }]}
+          >
+            {arabicNumber(page)}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: bookmarked }}
+            style={[styles.toolbarButton, styles.bookmarkButton]}
+            onPress={() =>
+              updateSettings({
+                bookmarks: bookmarked
+                  ? settings.bookmarks.filter((item) => item !== page)
+                  : [...settings.bookmarks, page].sort((a, b) => a - b),
+              })
+            }
+          >
+            <Text style={[styles.tool, { color: palette.frame }]}>{bookmarked ? "محفوظة" : "حفظ"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   tabs: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8, paddingHorizontal: 20, marginBottom: 8 },
   search: {
     marginHorizontal: 20,
@@ -285,6 +379,25 @@ const styles = StyleSheet.create({
   surahName: { fontSize: 20, color: colors.ink, fontFamily: fonts.display },
   surahNumber: { color: colors.gold, fontSize: 16, fontFamily: fonts.body },
   meta: { ...rtl, color: colors.muted, fontSize: 12, fontFamily: fonts.body, flex: 1 },
+  verseHit: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    gap: 6,
+  },
+  verseSnippet: { ...rtl, fontSize: 17, lineHeight: 30, color: colors.ink, fontFamily: fonts.body },
+  bookmarkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    gap: 12,
+  },
+  bookmarkMain: { flex: 1, alignItems: "flex-end", gap: 4 },
+  removeBookmark: { paddingHorizontal: 10, paddingVertical: 6 },
+  removeBookmarkText: { color: colors.danger, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
   empty: { ...rtl, color: colors.muted, paddingVertical: 24, fontFamily: fonts.body },
   reader: { flex: 1, backgroundColor: colors.card },
   toolbar: { direction: "ltr", flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 44 },

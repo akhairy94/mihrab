@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { defaultSettings, type AppSettings } from "./types";
+import { defaultPrayerAlerts, defaultSettings, type AppSettings } from "./types";
 
 const key = "mihrab-settings-v1";
 
@@ -8,7 +8,12 @@ export async function loadSettings(): Promise<AppSettings> {
   if (!raw) return defaultSettings;
   try {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...defaultSettings, ...parsed, bookmarks: parsed.bookmarks ?? [] };
+    return {
+      ...defaultSettings,
+      ...parsed,
+      bookmarks: parsed.bookmarks ?? [],
+      prayerAlerts: { ...defaultPrayerAlerts, ...(parsed.prayerAlerts ?? {}) },
+    };
   } catch {
     return defaultSettings;
   }

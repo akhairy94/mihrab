@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppState } from "react-native";
+import { AppState, useColorScheme } from "react-native";
 import { locateDevice } from "./deviceLocation";
 import { rescheduleAll } from "./notify";
 import { loadSettings, saveSettings } from "./storage";
+import { darkColors, lightColors, type ThemeColors } from "./theme";
 import { defaultSettings, type AppSettings, type City } from "./types";
 
 type AppContextValue = {
@@ -21,8 +22,11 @@ function notifySignature(settings: AppSettings) {
     method: settings.method,
     madhab: settings.madhab,
     notifyPrepare: settings.notifyPrepare,
+    prepareMinutes: settings.prepareMinutes,
     notifyAdhan: settings.notifyAdhan,
     notifyDhikr: settings.notifyDhikr,
+    notifyDailyAdhkar: settings.notifyDailyAdhkar,
+    prayerAlerts: settings.prayerAlerts,
     intervalMinutes: settings.intervalMinutes,
     latitude: settings.latitude,
     longitude: settings.longitude,
@@ -79,29 +83,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const signature = notifySignature(settings);
+  const settingsRef = useRef(settings);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
-    void rescheduleAll(settings).then((count) => {
+    void rescheduleAll(settingsRef.current).then((count) => {
       if (!cancelled) setScheduledCount(count);
     }).catch(() => undefined);
     return () => {
       cancelled = true;
     };
-    // signature is the notification-relevant slice of settings
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, signature]);
 
   useEffect(() => {
     if (!ready) return;
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        void rescheduleAll(settings).then(setScheduledCount).catch(() => undefined);
+        void rescheduleAll(settingsRef.current).then(setScheduledCount).catch(() => undefined);
       }
     });
     return () => subscription.remove();
-  }, [ready, settings]);
+  }, [ready]);
 
   const value = useMemo(
     () => ({ ready, settings, scheduledCount, updateSettings, selectCity, refreshLocation }),
@@ -115,5 +122,12 @@ export function useApp() {
   const value = useContext(AppContext);
   if (!value) throw new Error("useApp must be used inside AppProvider");
   return value;
+}
+
+export function useTheme(): { colors: ThemeColors; isDark: boolean } {
+  const { settings } = useApp();
+  const scheme = useColorScheme();
+  const isDark = settings.themeMode === "dark" || (settings.themeMode === "system" && scheme === "dark");
+  return useMemo(() => ({ colors: isDark ? darkColors : lightColors, isDark }), [isDark]);
 }
 

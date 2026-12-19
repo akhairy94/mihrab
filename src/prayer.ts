@@ -4,8 +4,9 @@ import {
   Madhab,
   PrayerTimes,
   Qibla,
+  SunnahTimes,
 } from "adhan";
-import type { AppSettings, CalcMethodId, MadhabId, PrayerKey } from "./types";
+import type { AppSettings, CalcMethodId, MadhabId, PrayerKey, SessionId } from "./types";
 
 export const prayerNames: Record<PrayerKey, string> = {
   fajr: "الفجر",
@@ -52,6 +53,24 @@ export function dayTimes(settings: AppSettings, date: Date): DayTimes | null {
   return { prayers, sunrise: times.sunrise, fajr: times.fajr, isha: times.isha };
 }
 
+export type DaySunnah = {
+  duha: Date;
+  middleOfTheNight: Date;
+  lastThirdOfTheNight: Date;
+};
+
+export function daySunnahTimes(settings: AppSettings, date: Date): DaySunnah | null {
+  if (settings.latitude == null || settings.longitude == null) return null;
+  const coordinates = new Coordinates(settings.latitude, settings.longitude);
+  const times = new PrayerTimes(coordinates, date, parameters(settings.method, settings.madhab));
+  const sunnah = new SunnahTimes(times);
+  return {
+    duha: new Date(times.sunrise.getTime() + 15 * 60_000),
+    middleOfTheNight: sunnah.middleOfTheNight,
+    lastThirdOfTheNight: sunnah.lastThirdOfTheNight,
+  };
+}
+
 export function addDays(date: Date, days: number): Date {
   const next = new Date(date);
   next.setDate(next.getDate() + days);
@@ -80,4 +99,29 @@ export function prayerPeriod(settings: AppSettings, now = new Date()) {
 export function qiblaBearing(settings: AppSettings): number | null {
   if (settings.latitude == null || settings.longitude == null) return null;
   return Qibla(new Coordinates(settings.latitude, settings.longitude));
+}
+
+const AFTER_PRAYER_WINDOW_MS = 30 * 60_000;
+
+/** Recommend the most relevant adhkar session for the current prayer period or hour. */
+export function recommendedSession(settings: AppSettings, now = new Date()): SessionId {
+  const period = prayerPeriod(settings, now);
+  if (period) {
+    const elapsed = now.getTime() - period.current.at.getTime();
+    if (elapsed >= 0 && elapsed < AFTER_PRAYER_WINDOW_MS) return "after";
+    switch (period.current.key) {
+      case "fajr":
+      case "dhuhr":
+        return "morning";
+      case "asr":
+      case "maghrib":
+        return "evening";
+      case "isha":
+        return "sleep";
+    }
+  }
+  const hour = now.getHours();
+  if (hour >= 4 && hour < 13) return "morning";
+  if (hour >= 13 && hour < 21) return "evening";
+  return "sleep";
 }

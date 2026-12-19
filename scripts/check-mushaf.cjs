@@ -39,4 +39,11 @@ for (const [page, lines] of text.entries()) {
 }
 
 assert.ok(justifiedLines / regularLines >= 0.99);
-console.log(`Mushaf checks passed: 604 pages, ${justifiedLines}/${regularLines} regular lines fill at least 98% of the text column.`);
+const chunkOutlines = require("../assets/mushaf-chunks/outlines.json");
+assert.equal(Object.keys(chunkOutlines).length, Object.keys(outlines).length);
+let chunkedPages = 0;
+for (let c = 0; c < 13; c += 1) {
+  chunkedPages += require(`../assets/mushaf-chunks/chunk-${String(c).padStart(2, "0")}.json`).length;
+}
+assert.equal(chunkedPages, 604);
+console.log(`Mushaf checks passed: 604 pages, ${justifiedLines}/${regularLines} regular lines fill at least 98% of the text column, 13 chunks verified.`);

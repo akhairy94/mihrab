@@ -13,7 +13,7 @@ import { MushafPageScreen, SurahListScreen } from "./screens/MushafScreens";
 import { QiblaScreen } from "./screens/QiblaScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { AdhkarIcon, MushafIcon, PrayerIcon, QiblaIcon, SettingsIcon } from "./tabIcons";
-import { colors } from "./theme";
+import { useTheme } from "./context";
 import type { SessionId } from "./types";
 import type { BottomTabNavigationOptions } from "@react-navigation/bottom-tabs";
 
@@ -41,9 +41,19 @@ export function RootNav() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const session = response.notification.request.content.data?.session;
-      if (!navigationRef.isReady() || !isSession(session)) return;
-      navigationRef.navigate("Tabs", { screen: "Adhkar", params: { session } });
+      if (!navigationRef.isReady()) return;
+      const data = response.notification.request.content.data;
+      const session = data?.session;
+      if (isSession(session)) {
+        navigationRef.navigate("Tabs", { screen: "Adhkar", params: { session } });
+        return;
+      }
+      const kind = data?.kind;
+      if (kind === "dhikr-reminder") {
+        navigationRef.navigate("Tabs", { screen: "Adhkar" });
+      } else if (kind === "prepare" || kind === "adhan") {
+        navigationRef.navigate("Tabs", { screen: "Home" });
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -84,6 +94,7 @@ function tabOptions(
 }
 
 function Tabs() {
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 10) + 6;
   const tabHeight = 56 + bottomPad;

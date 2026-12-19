@@ -15,34 +15,63 @@ export type CalcMethodId =
 
 export type MadhabId = "Shafi" | "Hanafi";
 export type IntervalMinutes = 10 | 30 | 60;
+export type PrepareLeadMinutes = 5 | 10 | 15 | 30;
+export type HijriOffset = -2 | -1 | 0 | 1 | 2;
 export type SessionId = "morning" | "evening" | "after" | "sleep";
+export type FontScaleId = "sm" | "md" | "lg";
+export type ThemeMode = "system" | "light" | "dark";
+export type MushafTheme = "paper" | "sepia" | "night";
+
+export type PrayerAlertMap = Record<PrayerKey, boolean>;
+
+export const defaultPrayerAlerts: PrayerAlertMap = {
+  fajr: true,
+  dhuhr: true,
+  asr: true,
+  maghrib: true,
+  isha: true,
+};
 
 export type AppSettings = {
   method: CalcMethodId;
   madhab: MadhabId;
   notifyPrepare: boolean;
+  prepareMinutes: PrepareLeadMinutes;
   notifyAdhan: boolean;
   notifyDhikr: boolean;
+  notifyDailyAdhkar: boolean;
+  prayerAlerts: PrayerAlertMap;
+  hijriOffset: HijriOffset;
   intervalMinutes: IntervalMinutes;
   latitude: number | null;
   longitude: number | null;
   locationLabel: string | null;
   lastPage: number;
   bookmarks: number[];
+  adhkarFontSize: FontScaleId;
+  themeMode: ThemeMode;
+  mushafTheme: MushafTheme;
 };
 
 export const defaultSettings: AppSettings = {
   method: "Egyptian",
   madhab: "Shafi",
   notifyPrepare: true,
+  prepareMinutes: 5,
   notifyAdhan: true,
   notifyDhikr: true,
+  notifyDailyAdhkar: false,
+  prayerAlerts: { ...defaultPrayerAlerts },
+  hijriOffset: 0,
   intervalMinutes: 10,
   latitude: null,
   longitude: null,
   locationLabel: null,
   lastPage: 1,
   bookmarks: [],
+  adhkarFontSize: "md",
+  themeMode: "system",
+  mushafTheme: "paper",
 };
 
 export type City = {
@@ -51,18 +80,7 @@ export type City = {
   longitude: number;
 };
 
-export const cities: City[] = [
-  { label: "القاهرة", latitude: 30.0444, longitude: 31.2357 },
-  { label: "مكة المكرمة", latitude: 21.3891, longitude: 39.8579 },
-  { label: "المدينة المنورة", latitude: 24.5247, longitude: 39.5692 },
-  { label: "القدس", latitude: 31.7683, longitude: 35.2137 },
-  { label: "عمّان", latitude: 31.9539, longitude: 35.9106 },
-  { label: "دمشق", latitude: 33.5138, longitude: 36.2765 },
-  { label: "بيروت", latitude: 33.8938, longitude: 35.5018 },
-  { label: "دبي", latitude: 25.2048, longitude: 55.2708 },
-  { label: "الرياض", latitude: 24.7136, longitude: 46.6753 },
-  { label: "إسطنبول", latitude: 41.0082, longitude: 28.9784 },
-];
+export { cities } from "./cities";
 
 export const methodLabels: { id: CalcMethodId; label: string }[] = [
   { id: "Egyptian", label: "الهيئة المصرية" },

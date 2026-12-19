@@ -1,25 +1,52 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Choice, PrimaryButton, Screen, SectionLabel, SettingRow } from "../components";
-import { useApp } from "../context";
+import { normalizeArabic } from "../arabic";
+import { useApp, useTheme } from "../context";
 import { arabicNumber } from "../format";
-import { getDhikrDeliveryStatus, isExactTimingAvailable, requestDhikrExactTiming, testDhikr, type DhikrDeliveryStatus } from "../notify";import { colors, fonts, rtl } from "../theme";
-import { cities, methodLabels, type IntervalMinutes, type MadhabId } from "../types";
+import {
+  getDhikrDeliveryStatus,
+  isExactTimingAvailable,
+  requestDhikrExactTiming,
+  testAdhan,
+  testDhikr,
+  type DhikrDeliveryStatus,
+} from "../notify";
+import { prayerNames, prayerOrder } from "../prayer";
+import { fonts, rtl, type ThemeColors } from "../theme";
+import {
+  cities,
+  defaultPrayerAlerts,
+  methodLabels,
+  type HijriOffset,
+  type IntervalMinutes,
+  type MadhabId,
+  type MushafTheme,
+  type PrayerKey,
+  type PrepareLeadMinutes,
+  type ThemeMode,
+} from "../types";
 import { appVersion } from "../updates";
 
 export function SettingsScreen() {
   const { settings, updateSettings, refreshLocation, selectCity, scheduledCount } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const [message, setMessage] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [dhikrMessage, setDhikrMessage] = useState<string | null>(null);
   const [testingDhikr, setTestingDhikr] = useState(false);
+  const [testingAdhan, setTestingAdhan] = useState(false);
   const [deliveryStatus, setDeliveryStatus] = useState<DhikrDeliveryStatus | null>(null);
   const [requestingTiming, setRequestingTiming] = useState(false);
-  const [exactTiming, setExactTiming] = useState<boolean | null>(null);  const [cityOpen, setCityOpen] = useState(false);
+  const [exactTiming, setExactTiming] = useState<boolean | null>(null);
+  const [cityOpen, setCityOpen] = useState(false);
   const [methodOpen, setMethodOpen] = useState(false);
   const [cityQuery, setCityQuery] = useState("");
   const [methodQuery, setMethodQuery] = useState("");
-  const anyAlerts = settings.notifyDhikr || settings.notifyPrepare || settings.notifyAdhan;
+  const anyAlerts = settings.notifyDhikr || settings.notifyPrepare || settings.notifyAdhan || settings.notifyDailyAdhkar;
+  const prayerAlerts = settings.prayerAlerts ?? defaultPrayerAlerts;
 
   useEffect(() => {
     if (!anyAlerts) return;
@@ -47,17 +74,57 @@ export function SettingsScreen() {
   const showNotificationSettings = anyAlerts && (deliveryStatus === "blocked" || (settings.notifyDhikr && deliveryStatus === "quiet"));
   const methodLabel = methodLabels.find((item) => item.id === settings.method)?.label ?? settings.method;
   const filteredCities = useMemo(() => {
-    const needle = cityQuery.trim();
-    return needle ? cities.filter((city) => city.label.includes(needle)) : cities;
+    const needle = normalizeArabic(cityQuery);
+    return needle ? cities.filter((city) => normalizeArabic(city.label).includes(needle)) : cities;
   }, [cityQuery]);
   const filteredMethods = useMemo(() => {
-    const needle = methodQuery.trim();
-    return needle ? methodLabels.filter((method) => method.label.includes(needle)) : methodLabels;
+    const needle = normalizeArabic(methodQuery);
+    return needle ? methodLabels.filter((method) => normalizeArabic(method.label).includes(needle)) : methodLabels;
   }, [methodQuery]);
+
+  const togglePrayerAlert = (key: PrayerKey) => {
+    updateSettings({
+      prayerAlerts: {
+        ...prayerAlerts,
+        [key]: !prayerAlerts[key],
+      },
+    });
+  };
 
   return (
     <Screen title="الإعدادات" subtitle={scheduledCount > 0 ? `${arabicNumber(scheduledCount)} تنبيهًا في الانتظار` : undefined}>
       <ScrollView contentContainerStyle={styles.content}>
+        <SectionLabel>المظهر</SectionLabel>
+        <View style={styles.wrap}>
+          {([
+            ["system", "تلقائي"],
+            ["light", "فاتح"],
+            ["dark", "داكن"],
+          ] as [ThemeMode, string][]).map(([id, label]) => (
+            <Choice
+              key={id}
+              label={label}
+              active={(settings.themeMode ?? "system") === id}
+              onPress={() => updateSettings({ themeMode: id })}
+            />
+          ))}
+        </View>
+        <Text style={styles.subLabel}>لون ورق المصحف</Text>
+        <View style={styles.wrap}>
+          {([
+            ["paper", "ورقي"],
+            ["sepia", "دافئ"],
+            ["night", "ليلي"],
+          ] as [MushafTheme, string][]).map(([id, label]) => (
+            <Choice
+              key={id}
+              label={label}
+              active={(settings.mushafTheme ?? "paper") === id}
+              onPress={() => updateSettings({ mushafTheme: id })}
+            />
+          ))}
+        </View>
+
         <SectionLabel>الموقع</SectionLabel>
         <SettingRow
           label="المدينة الحالية"
@@ -78,7 +145,7 @@ export function SettingsScreen() {
         />
         {message ? <Text style={styles.message}>{message}</Text> : null}
 
-        <SectionLabel>الحساب</SectionLabel>
+        <SectionLabel>الحساب والتقويم</SectionLabel>
         <SettingRow
           label="طريقة الحساب"
           value={methodLabel}
@@ -92,23 +159,85 @@ export function SettingsScreen() {
             <Choice key={id} label={label} active={settings.madhab === id} onPress={() => updateSettings({ madhab: id })} />
           ))}
         </View>
+        <Text style={styles.subLabel}>تعديل التاريخ الهجري</Text>
+        <View style={styles.wrap}>
+          {([-2, -1, 0, 1, 2] as HijriOffset[]).map((offset) => (
+            <Choice
+              key={offset}
+              label={offset === 0 ? "افتراضي" : offset > 0 ? `+${arabicNumber(offset)}` : `-${arabicNumber(Math.abs(offset))}`}
+              active={(settings.hijriOffset ?? 0) === offset}
+              onPress={() => updateSettings({ hijriOffset: offset })}
+            />
+          ))}
+        </View>
 
         <SectionLabel>الأذان</SectionLabel>
         <Toggle
-          label="تنبيه قبل الأذان بخمس دقائق"
+          label="تنبيه الاستعداد قبل الأذان"
           value={settings.notifyPrepare}
           onChange={(notifyPrepare) => updateSettings({ notifyPrepare })}
+          colors={colors}
+          styles={styles}
         />
+        {settings.notifyPrepare && (
+          <View style={styles.wrap}>
+            {([5, 10, 15, 30] as PrepareLeadMinutes[]).map((minutes) => (
+              <Choice
+                key={minutes}
+                label={`قبل ${arabicNumber(minutes)} ${minutes <= 10 ? "دقائق" : "دقيقة"}`}
+                active={(settings.prepareMinutes ?? 5) === minutes}
+                onPress={() => updateSettings({ prepareMinutes: minutes })}
+              />
+            ))}
+          </View>
+        )}
         <Toggle
           label="الأذان في وقت الصلاة"
           value={settings.notifyAdhan}
           onChange={(notifyAdhan) => updateSettings({ notifyAdhan })}
+          colors={colors}
+          styles={styles}
         />
+        {(settings.notifyPrepare || settings.notifyAdhan) && (
+          <>
+            <Text style={styles.subLabel}>الصلوات المفعّلة للتنبيه</Text>
+            <View style={styles.wrap}>
+              {prayerOrder.map((key) => (
+                <Choice
+                  key={key}
+                  label={prayerNames[key]}
+                  active={prayerAlerts[key]}
+                  onPress={() => togglePrayerAlert(key)}
+                />
+              ))}
+            </View>
+          </>
+        )}
+        <PrimaryButton
+          label={testingAdhan ? "جارٍ…" : "جرّب الأذان الآن"}
+          disabled={testingAdhan}
+          onPress={() => {
+            setTestingAdhan(true);
+            void testAdhan().then((result) => {
+              setDhikrMessage(result);
+            }).finally(() => setTestingAdhan(false));
+          }}
+        />
+
         <SectionLabel>الذكر</SectionLabel>
         <Toggle
-          label="إظهار إشعار ذكر على شاشة الهاتف"
+          label="تذكير أذكار الصباح والمساء"
+          value={!!settings.notifyDailyAdhkar}
+          onChange={(notifyDailyAdhkar) => updateSettings({ notifyDailyAdhkar })}
+          colors={colors}
+          styles={styles}
+        />
+        <Toggle
+          label="إظهار إشعار ذكر دوري على الشاشة"
           value={settings.notifyDhikr}
           onChange={(notifyDhikr) => updateSettings({ notifyDhikr })}
+          colors={colors}
+          styles={styles}
         />
         {settings.notifyDhikr && (
           <View style={styles.wrap}>
@@ -159,7 +288,7 @@ export function SettingsScreen() {
           </>
         )}
         <PrimaryButton
-          label={testingDhikr ? "جارٍ…" : "جرّب الإشعار الآن"}
+          label={testingDhikr ? "جارٍ…" : "جرّب إشعار الذكر الآن"}
           disabled={testingDhikr}
           onPress={() => {
             setTestingDhikr(true);
@@ -182,6 +311,8 @@ export function SettingsScreen() {
         query={cityQuery}
         onQuery={setCityQuery}
         onClose={() => setCityOpen(false)}
+        colors={colors}
+        styles={styles}
       >
         {filteredCities.map((city) => (
           <Pressable
@@ -203,6 +334,8 @@ export function SettingsScreen() {
         query={methodQuery}
         onQuery={setMethodQuery}
         onClose={() => setMethodOpen(false)}
+        colors={colors}
+        styles={styles}
       >
         {filteredMethods.map((method) => (
           <Pressable
@@ -225,10 +358,14 @@ function Toggle({
   label,
   value,
   onChange,
+  colors,
+  styles,
 }: {
   label: string;
   value: boolean;
   onChange: (value: boolean) => void;
+  colors: ThemeColors;
+  styles: ReturnType<typeof createStyles>;
 }) {
   return (
     <View style={styles.toggle}>
@@ -245,6 +382,8 @@ function PickerModal({
   onQuery,
   onClose,
   children,
+  colors,
+  styles,
 }: {
   visible: boolean;
   title: string;
@@ -252,6 +391,8 @@ function PickerModal({
   onQuery: (value: string) => void;
   onClose: () => void;
   children: ReactNode;
+  colors: ThemeColors;
+  styles: ReturnType<typeof createStyles>;
 }) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -275,9 +416,10 @@ function PickerModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   content: { paddingHorizontal: 20, paddingBottom: 32, gap: 10 },
   wrap: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },
+  subLabel: { ...rtl, color: colors.muted, fontSize: 13, marginTop: 4, fontFamily: fonts.body },
   message: { ...rtl, color: colors.muted, fontFamily: fonts.body },
   toggle: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, paddingVertical: 6 },
   toggleLabel: { ...rtl, flex: 1, color: colors.ink, fontSize: 15, fontFamily: fonts.body },

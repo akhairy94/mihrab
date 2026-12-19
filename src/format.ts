@@ -9,12 +9,13 @@ export function formatClock(date: Date): string {
   }).format(date);
 }
 
-export function formatHijri(date: Date): string {
+export function formatHijri(date: Date, offsetDays = 0): string {
+  const adjusted = offsetDays === 0 ? date : new Date(date.getTime() + offsetDays * 86_400_000);
   return new Intl.DateTimeFormat("ar-EG-u-ca-islamic", {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(date);
+  }).format(adjusted);
 }
 
 export function formatRemaining(ms: number): string {

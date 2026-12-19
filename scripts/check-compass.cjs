@@ -12,10 +12,13 @@ function load(name) {
   return exportsObject;
 }
 
-const { calibratedHeading, smoothHeading, turnDelta } = load("compass");
+const { calibratedHeading, distanceToKaabaKm, smoothHeading, turnDelta } = load("compass");
 const { qiblaBearing } = load("prayer");
 const cairo = qiblaBearing({ latitude: 30.0444, longitude: 31.2357 });
 assert.equal(Math.round(cairo), 136);
+const cairoDistance = Math.round(distanceToKaabaKm(30.0444, 31.2357));
+assert.ok(cairoDistance >= 1270 && cairoDistance <= 1300, `Expected Cairo->Kaaba ~1285 km, got ${cairoDistance}`);
+assert.ok(distanceToKaabaKm(21.4225, 39.8262) < 1);
 assert.equal(Math.round(turnDelta(cairo, 90)), 46, "facing east from Cairo: turn right");
 assert.equal(Math.round(turnDelta(cairo, 180)), -44, "facing south from Cairo: turn left");
 assert.equal(turnDelta(0, 359), 1);

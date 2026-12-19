@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { AppProvider, useApp } from "./src/context";
+import { AppProvider, useApp, useTheme } from "./src/context";
 import { notesForVersion } from "./src/changelog";
 import { RootNav } from "./src/navigation";
 import { loadOnboardingDone, loadSeenVersion } from "./src/prefs";
@@ -19,19 +19,22 @@ ensureRtlLayout();
 
 function Shell() {
   const { ready, settings } = useApp();
+  const { isDark } = useTheme();
   const [fontsLoaded] = useFonts({
     NotoKufiArabic: require("./assets/fonts/NotoKufiArabic-Regular.ttf"),
     "NotoKufiArabic-Bold": require("./assets/fonts/NotoKufiArabic-Bold.ttf"),
   });
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const bootChecked = useRef(false);
   const bootReady = ready && fontsLoaded && onboardingDone !== null;
 
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || bootChecked.current) return;
+    bootChecked.current = true;
     let active = true;
     void (async () => {
       const done = await loadOnboardingDone();
@@ -69,7 +72,7 @@ function Shell() {
 
   return (
     <View style={{ flex: 1 }} onLayout={onLayout}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? "light" : "dark"} />
       <RootNav />
       <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} />
     </View>

@@ -2,10 +2,10 @@
   "expo": {
     "name": "محراب",
     "slug": "mihrab",
-    "version": "1.7.3",
+    "version": "1.8.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "scheme": "mihrab",
     "ios": {
       "supportsTablet": true,
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.mihrab.salah",
-      "versionCode": 18,
+      "versionCode": 19,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -77,7 +77,8 @@
         {
           "initialOrientation": "PORTRAIT_UP"
         }
-      ]
+      ],
+      "./plugins/withMihrabAndroid"
     ],
     "extra": {
       "githubOwner": "",
