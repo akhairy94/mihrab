@@ -34,6 +34,19 @@ function withMihrabManifest(config) {
     manifest.manifest.$["xmlns:tools"] =
       manifest.manifest.$["xmlns:tools"] ?? "http://schemas.android.com/tools";
 
+    manifest.manifest.queries = manifest.manifest.queries ?? [{}];
+    const queryBlock = manifest.manifest.queries[0];
+    queryBlock.intent = queryBlock.intent ?? [];
+    const hasTtsQuery = queryBlock.intent.some(
+      (item) =>
+        item.action?.some((a) => a.$?.["android:name"] === "android.intent.action.TTS_SERVICE"),
+    );
+    if (!hasTtsQuery) {
+      queryBlock.intent.push({
+        action: [{ $: { "android:name": "android.intent.action.TTS_SERVICE" } }],
+      });
+    }
+
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
     application.receiver = application.receiver ?? [];
     application.service = application.service ?? [];
