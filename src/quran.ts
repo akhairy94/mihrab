@@ -91,6 +91,31 @@ export const juzEntries = juzStartPages.map((page, index) => ({
   page,
 }));
 
+// Standard Madinah Mushaf 60 Hizb starting pages (2 Ahzab per Juz).
+const hizbStartPages = [
+  1, 11, 22, 32, 42, 51, 62, 72, 82, 92,
+  102, 111, 121, 132, 142, 151, 162, 173, 182, 192,
+  201, 212, 222, 231, 242, 252, 262, 272, 282, 292,
+  302, 312, 322, 332, 342, 352, 362, 371, 382, 392,
+  402, 413, 422, 431, 442, 451, 462, 472, 482, 491,
+  502, 513, 522, 531, 542, 553, 562, 572, 582, 591,
+];
+
+export const hizbEntries = hizbStartPages.map((page, index) => ({
+  number: index + 1,
+  juzNumber: Math.floor(index / 2) + 1,
+  name: `الحزب ${index + 1}`,
+  page,
+}));
+
+export function hizbForPage(page: number): number {
+  let index = 0;
+  for (let i = 0; i < hizbStartPages.length; i += 1) {
+    if (hizbStartPages[i] <= page) index = i;
+  }
+  return index + 1;
+}
+
 export type VerseSearchHit = {
   page: number;
   surahName: string;

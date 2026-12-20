@@ -23,6 +23,19 @@ export type ThemeMode = "system" | "light" | "dark";
 export type MushafTheme = "paper" | "sepia" | "night";
 export type MushafWeight = "normal" | "medium" | "bold";
 
+export type BookmarkTag = "reading" | "hifz" | "reflect";
+
+export type BookmarkMeta = {
+  tag: BookmarkTag;
+  note?: string;
+};
+
+export type KhatmahState = {
+  days: number;
+  startPage: number;
+  startedAt: string; // YYYY-MM-DD
+};
+
 export type PrayerAlertMap = Record<PrayerKey, boolean>;
 
 export const defaultPrayerAlerts: PrayerAlertMap = {
@@ -49,6 +62,8 @@ export type AppSettings = {
   locationLabel: string | null;
   lastPage: number;
   bookmarks: number[];
+  bookmarkNotes: Record<string, BookmarkMeta>;
+  khatmah: KhatmahState | null;
   adhkarFontSize: FontScaleId;
   themeMode: ThemeMode;
   mushafTheme: MushafTheme;
@@ -71,6 +86,8 @@ export const defaultSettings: AppSettings = {
   locationLabel: null,
   lastPage: 1,
   bookmarks: [],
+  bookmarkNotes: {},
+  khatmah: null,
   adhkarFontSize: "md",
   themeMode: "system",
   mushafTheme: "paper",

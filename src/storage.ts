@@ -12,6 +12,8 @@ export async function loadSettings(): Promise<AppSettings> {
       ...defaultSettings,
       ...parsed,
       bookmarks: parsed.bookmarks ?? [],
+      bookmarkNotes: parsed.bookmarkNotes ?? {},
+      khatmah: parsed.khatmah ?? null,
       prayerAlerts: { ...defaultPrayerAlerts, ...(parsed.prayerAlerts ?? {}) },
     };
   } catch {

@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Choice, PrimaryButton } from "../components";
 import { useApp } from "../context";
+import { arabicNumber } from "../format";
 import { isExactTimingAvailable, requestDhikrExactTiming } from "../notify";
 import * as Notifications from "expo-notifications";
 import { saveOnboardingDone } from "../prefs";
@@ -35,7 +36,7 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.body}>
         <Text style={styles.brand}>محراب</Text>
-        <Text style={styles.step}>{`الخطوة ${step + 1} من ٣`}</Text>
+        <Text style={styles.step}>{`الخطوة ${arabicNumber(step + 1)} من ٣`}</Text>
 
         {step === 0 && (
           <>
