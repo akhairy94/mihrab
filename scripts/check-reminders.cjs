@@ -101,6 +101,11 @@ async function main() {
   assert.deepEqual([...pending.keys()], ["mihrab-dhikr-10-approximate-rotation-v2"]);
   await rescheduleAll({ ...noLocation, intervalMinutes: 30 });
   assert.deepEqual([...pending.keys()], ["mihrab-dhikr-30-approximate-rotation-v2"]);
+  await rescheduleAll({ ...noLocation, speakDhikr: true });
+  assert.deepEqual([...pending.keys()], ["mihrab-dhikr-10-approximate-rotation-v2-spoken"]);
+  assert.equal(pending.get("mihrab-dhikr-10-approximate-rotation-v2-spoken").content.data.speak, true);
+  assert.equal(pending.get("mihrab-dhikr-10-approximate-rotation-v2-spoken").trigger.channelId, "dhikr-reminders-spoken-v1");
+
   await rescheduleAll({ ...noLocation, notifyDhikr: false });
   assert.equal(pending.size, 0);
 

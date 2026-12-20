@@ -1,12 +1,18 @@
 package com.mihrab.salah
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
 import expo.modules.notifications.notifications.model.Notification
 import expo.modules.notifications.notifications.model.NotificationContent
 import expo.modules.notifications.notifications.model.NotificationRequest
 import expo.modules.notifications.notifications.model.NotificationResponse
 import expo.modules.notifications.service.NotificationsService
 import expo.modules.notifications.service.interfaces.HandlingDelegate
+import java.util.Locale
 
 class MihrabNotificationsService : NotificationsService() {
   override fun getHandlingDelegate(context: Context): HandlingDelegate {
@@ -22,6 +28,7 @@ class MihrabNotificationsService : NotificationsService() {
           return
         }
         expo.handleNotification(rotated)
+        maybeSpeakDhikr(context, rotated)
       }
 
       override fun handleNotificationResponse(notificationResponse: NotificationResponse) {
@@ -36,6 +43,23 @@ class MihrabNotificationsService : NotificationsService() {
   private fun isAdhan(notification: Notification): Boolean {
     val data = notification.notificationRequest.content.body ?: return false
     return data.optString("kind") == "adhan"
+  }
+
+  private fun maybeSpeakDhikr(context: Context, notification: Notification) {
+    val content = notification.notificationRequest.content
+    val data = content.body ?: return
+    if (data.optString("kind") != "dhikr-reminder") return
+    if (!data.optBoolean("speak", false)) return
+    val text = content.text?.trim().orEmpty()
+    if (text.isEmpty()) return
+
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    // Respect silent / vibrate ringer mode.
+    if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+
+    // Speak the dhikr phrase (after the occasion header line when present).
+    val spoken = text.substringAfter("\n", text).trim().ifEmpty { text }
+    DhikrSpeaker.speak(context.applicationContext, spoken)
   }
 
   private fun rotateDhikr(context: Context, notification: Notification): Notification {
@@ -69,5 +93,54 @@ class MihrabNotificationsService : NotificationsService() {
 
   companion object {
     private val rotationLock = Any()
+  }
+}
+
+private object DhikrSpeaker {
+  private val handler = Handler(Looper.getMainLooper())
+  private var tts: TextToSpeech? = null
+  private var cleanup: Runnable? = null
+
+  fun speak(appContext: Context, text: String) {
+    handler.post {
+      cleanup?.let(handler::removeCallbacks)
+      shutdownNow()
+
+      var engine: TextToSpeech? = null
+      engine = TextToSpeech(appContext) { status ->
+        if (status != TextToSpeech.SUCCESS) {
+          shutdownNow()
+          return@TextToSpeech
+        }
+        val active = engine ?: return@TextToSpeech
+        val attrs = AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+          .build()
+        active.setAudioAttributes(attrs)
+        active.setSpeechRate(0.92f)
+        val ar = Locale("ar")
+        val langResult = active.setLanguage(ar)
+        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+          shutdownNow()
+          return@TextToSpeech
+        }
+        active.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mihrab-dhikr-utterance")
+      }
+      tts = engine
+
+      val stopper = Runnable { shutdownNow() }
+      cleanup = stopper
+      handler.postDelayed(stopper, 20_000L)
+    }
+  }
+
+  private fun shutdownNow() {
+    try {
+      tts?.stop()
+      tts?.shutdown()
+    } catch (_: Exception) {
+    }
+    tts = null
   }
 }

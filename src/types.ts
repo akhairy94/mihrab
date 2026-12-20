@@ -53,6 +53,7 @@ export type AppSettings = {
   prepareMinutes: PrepareLeadMinutes;
   notifyAdhan: boolean;
   notifyDhikr: boolean;
+  speakDhikr: boolean;
   notifyDailyAdhkar: boolean;
   prayerAlerts: PrayerAlertMap;
   hijriOffset: HijriOffset;
@@ -77,6 +78,7 @@ export const defaultSettings: AppSettings = {
   prepareMinutes: 5,
   notifyAdhan: true,
   notifyDhikr: true,
+  speakDhikr: false,
   notifyDailyAdhkar: false,
   prayerAlerts: { ...defaultPrayerAlerts },
   hijriOffset: 0,

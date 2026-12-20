@@ -11,6 +11,7 @@ const prepareChannel = "worship-prepare-v1";
 const adhanChannel = "worship-adhan-v2";
 const prepareSound = "mihrab_preparation.wav";
 const dhikrChannel = "dhikr-reminders";
+const dhikrSpokenChannel = "dhikr-reminders-spoken-v1";
 const dhikrTitle = "تذكير بالذكر";
 const dhikrBody = "سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَلَا إِلَهَ إِلَّا اللَّهُ، وَاللَّهُ أَكْبَرُ";
 const popupPhrases = popupAdhkar.map(({ text, occasion }) => `${occasion}\n${text}`);
@@ -49,6 +50,13 @@ async function ensureChannels() {
     sound: "default",
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
   });
+  await Notifications.setNotificationChannelAsync(dhikrSpokenChannel, {
+    name: "تذكير بالذكر (مسموع)",
+    importance: AndroidImportance.HIGH,
+    vibrationPattern: [0, 120],
+    sound: null,
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+  });
 }
 
 async function hasPermission(request: boolean) {
@@ -64,14 +72,14 @@ function iosDhikrPhrase(): string {
   return popupPhrases[slot % popupPhrases.length];
 }
 
-function dhikrContent(rotation: "scheduled" | "test") {
+function dhikrContent(rotation: "scheduled" | "test", speak = false) {
   return {
     title: dhikrTitle,
     body: Platform.OS === "android" ? popupPhrases[0] : iosDhikrPhrase(),
     data: Platform.OS === "android"
-      ? { kind: "dhikr-reminder", rotation, phrases: popupPhrases }
+      ? { kind: "dhikr-reminder", rotation, phrases: popupPhrases, speak }
       : { kind: "dhikr-reminder" },
-    sound: "default" as const,
+    sound: speak && Platform.OS === "android" ? (false as const) : ("default" as const),
     priority: Notifications.AndroidNotificationPriority.HIGH,
   };
 }
@@ -102,22 +110,23 @@ export async function requestDhikrExactTiming(): Promise<boolean> {
   return (await Notifications.requestExactAlarmPermissionsAsync()).granted;
 }
 
-export async function testDhikr(): Promise<string> {
+export async function testDhikr(speak = false): Promise<string> {
   if (Platform.OS === "web") return "الإشعار التجريبي متاح بعد تثبيت التطبيق على الهاتف.";
   try {
     await ensureChannels();
     if (!await hasPermission(true)) return "اسمح بإشعارات محراب من إعدادات الهاتف ثم أعد التجربة.";
+    const channelId = speak ? dhikrSpokenChannel : dhikrChannel;
     if (Platform.OS === "android") {
-      const channel = await Notifications.getNotificationChannelAsync(dhikrChannel);
+      const channel = await Notifications.getNotificationChannelAsync(channelId);
       if (channel && channel.importance < AndroidImportance.HIGH) {
         return "فعّل «الظهور على الشاشة» لفئة «تذكير بالذكر» من إعدادات إشعارات محراب.";
       }
     }
     await Notifications.scheduleNotificationAsync({
-      content: dhikrContent("test"),
-      trigger: Platform.OS === "android" ? { channelId: dhikrChannel } : null,
+      content: dhikrContent("test", speak),
+      trigger: Platform.OS === "android" ? { channelId } : null,
     });
-    return "أُرسل إشعار تجريبي.";
+    return speak ? "أُرسل إشعار ذكر مسموع تجريبي." : "أُرسل إشعار تجريبي.";
   } catch {
     return "تعذّر إرسال الإشعار التجريبي.";
   }
@@ -217,14 +226,17 @@ async function reconcile(settings: AppSettings) {
       ? await hasExactAlarmAccess() ? "-exact" : "-approximate"
       : "";
     if (settings.notifyDhikr) {
+      const speak = !!settings.speakDhikr;
+      const channelId = speak ? dhikrSpokenChannel : dhikrChannel;
+      const speakSuffix = Platform.OS === "android" && speak ? "-spoken" : "";
       const rotationRevision = Platform.OS === "android" ? "-rotation-v2" : "";
-      const identifier = `mihrab-dhikr-${settings.intervalMinutes}${timing}${rotationRevision}`;
+      const identifier = `mihrab-dhikr-${settings.intervalMinutes}${timing}${rotationRevision}${speakSuffix}`;
       desired.set(identifier, {
         identifier,
-        content: dhikrContent("scheduled"),
+        content: dhikrContent("scheduled", speak),
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          channelId: dhikrChannel,
+          channelId,
           seconds: settings.intervalMinutes * 60,
           repeats: true,
         },

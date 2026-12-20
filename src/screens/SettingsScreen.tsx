@@ -259,16 +259,25 @@ export function SettingsScreen() {
           styles={styles}
         />
         {settings.notifyDhikr && (
-          <View style={styles.wrap}>
-            {([10, 30, 60] as IntervalMinutes[]).map((minutes) => (
-              <Choice
-                key={minutes}
-                label={`كل ${arabicNumber(minutes)} ${minutes === 10 ? "دقائق" : "دقيقة"}`}
-                active={settings.intervalMinutes === minutes}
-                onPress={() => updateSettings({ intervalMinutes: minutes })}
-              />
-            ))}
-          </View>
+          <>
+            <Toggle
+              label="قراءة إشعار الذكر بصوت مسموع (أندرويد)"
+              value={!!settings.speakDhikr}
+              onChange={(speakDhikr) => updateSettings({ speakDhikr })}
+              colors={colors}
+              styles={styles}
+            />
+            <View style={styles.wrap}>
+              {([10, 30, 60] as IntervalMinutes[]).map((minutes) => (
+                <Choice
+                  key={minutes}
+                  label={`كل ${arabicNumber(minutes)} ${minutes === 10 ? "دقائق" : "دقيقة"}`}
+                  active={settings.intervalMinutes === minutes}
+                  onPress={() => updateSettings({ intervalMinutes: minutes })}
+                />
+              ))}
+            </View>
+          </>
         )}
         <Text style={styles.hint}>
           تذكير مستقل عن الصلاة والموقع. إعدادات عدم الإزعاج والبطارية قد تؤثّر على ظهور الإشعار.
@@ -311,7 +320,7 @@ export function SettingsScreen() {
           disabled={testingDhikr}
           onPress={() => {
             setTestingDhikr(true);
-            void testDhikr().then(async (result) => {
+            void testDhikr(!!settings.speakDhikr).then(async (result) => {
               setDhikrMessage(result);
               setDeliveryStatus(await getDhikrDeliveryStatus().catch(() => null));
             }).finally(() => setTestingDhikr(false));

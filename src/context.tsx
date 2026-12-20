@@ -25,6 +25,7 @@ function notifySignature(settings: AppSettings) {
     prepareMinutes: settings.prepareMinutes,
     notifyAdhan: settings.notifyAdhan,
     notifyDhikr: settings.notifyDhikr,
+    speakDhikr: settings.speakDhikr,
     notifyDailyAdhkar: settings.notifyDailyAdhkar,
     prayerAlerts: settings.prayerAlerts,
     intervalMinutes: settings.intervalMinutes,
