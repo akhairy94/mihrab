@@ -127,10 +127,12 @@ export function HomeScreen() {
         {update ? (
           <Pressable
             style={({ pressed }) => [styles.updateBanner, pressed && styles.pressed]}
-            onPress={() => void Linking.openURL(update.url)}
+            onPress={() => void Linking.openURL(update.apkUrl ?? update.url)}
           >
             <Text style={styles.updateTitle}>يتوفر تحديث {arabicNumber(update.latest)}</Text>
-            <Text style={styles.updateMeta}>اضغط لتحميل النسخة الجديدة</Text>
+            <Text style={styles.updateMeta}>
+              {update.apkUrl ? "اضغط لتحميل ملف التحديث مباشرة" : "اضغط لتحميل النسخة الجديدة"}
+            </Text>
           </Pressable>
         ) : null}
 

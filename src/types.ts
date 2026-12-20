@@ -21,6 +21,7 @@ export type SessionId = "morning" | "evening" | "after" | "sleep";
 export type FontScaleId = "sm" | "md" | "lg";
 export type ThemeMode = "system" | "light" | "dark";
 export type MushafTheme = "paper" | "sepia" | "night";
+export type MushafWeight = "normal" | "medium" | "bold";
 
 export type PrayerAlertMap = Record<PrayerKey, boolean>;
 
@@ -51,6 +52,7 @@ export type AppSettings = {
   adhkarFontSize: FontScaleId;
   themeMode: ThemeMode;
   mushafTheme: MushafTheme;
+  mushafWeight: MushafWeight;
 };
 
 export const defaultSettings: AppSettings = {
@@ -72,6 +74,7 @@ export const defaultSettings: AppSettings = {
   adhkarFontSize: "md",
   themeMode: "system",
   mushafTheme: "paper",
+  mushafWeight: "medium",
 };
 
 export type City = {

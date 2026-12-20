@@ -64,24 +64,24 @@ export type MushafPalette = {
 export const mushafPalettes: Record<MushafTheme, MushafPalette> = {
   paper: {
     paper: "#fffdf8",
-    ink: "#050403",
+    ink: "#000000",
     frame: "#146b45",
     gold: "#c4a15a",
     surahFill: "#eaf0e4",
   },
   sepia: {
     paper: "#f5ebd6",
-    ink: "#231a0f",
-    frame: "#1a5e40",
+    ink: "#1d140a",
+    frame: "#16573b",
     gold: "#b08a42",
     surahFill: "#e9dec3",
   },
   night: {
-    paper: "#121815",
-    ink: "#ebe5d8",
-    frame: "#3a8f6a",
-    gold: "#c4a15a",
-    surahFill: "#1c2a23",
+    paper: "#101613",
+    ink: "#f5f0e6",
+    frame: "#4ca67c",
+    gold: "#d4b475",
+    surahFill: "#1c2b23",
   },
 };
 

@@ -39,7 +39,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node scripts/check-arabic.cjs && node scripts/check-compass.cjs && node scripts/check-hisn.cjs && node scripts/check-location.cjs && node scripts/check-mushaf.cjs && node scripts/check-reminders.cjs"
+    "test": "node scripts/check-arabic.cjs && node scripts/check-compass.cjs && node scripts/check-hisn.cjs && node scripts/check-location.cjs && node scripts/check-mushaf.cjs && node scripts/check-reminders.cjs && node scripts/check-updates.cjs"
   },
   "private": true
 }

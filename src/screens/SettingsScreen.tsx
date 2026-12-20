@@ -22,11 +22,12 @@ import {
   type IntervalMinutes,
   type MadhabId,
   type MushafTheme,
+  type MushafWeight,
   type PrayerKey,
   type PrepareLeadMinutes,
   type ThemeMode,
 } from "../types";
-import { appVersion } from "../updates";
+import { appVersion, checkGithubUpdateDetailed, type UpdateInfo } from "../updates";
 
 export function SettingsScreen() {
   const { settings, updateSettings, refreshLocation, selectCity, scheduledCount } = useApp();
@@ -45,6 +46,9 @@ export function SettingsScreen() {
   const [methodOpen, setMethodOpen] = useState(false);
   const [cityQuery, setCityQuery] = useState("");
   const [methodQuery, setMethodQuery] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const anyAlerts = settings.notifyDhikr || settings.notifyPrepare || settings.notifyAdhan || settings.notifyDailyAdhkar;
   const prayerAlerts = settings.prayerAlerts ?? defaultPrayerAlerts;
 
@@ -121,6 +125,21 @@ export function SettingsScreen() {
               label={label}
               active={(settings.mushafTheme ?? "paper") === id}
               onPress={() => updateSettings({ mushafTheme: id })}
+            />
+          ))}
+        </View>
+        <Text style={styles.subLabel}>وضوح وسماكة خط المصحف</Text>
+        <View style={styles.wrap}>
+          {([
+            ["normal", "عادي"],
+            ["medium", "أوضح"],
+            ["bold", "عريض"],
+          ] as [MushafWeight, string][]).map(([id, label]) => (
+            <Choice
+              key={id}
+              label={label}
+              active={(settings.mushafWeight ?? "medium") === id}
+              onPress={() => updateSettings({ mushafWeight: id })}
             />
           ))}
         </View>
@@ -302,6 +321,34 @@ export function SettingsScreen() {
 
         <SectionLabel>عن التطبيق</SectionLabel>
         <Text style={styles.about}>محراب · الإصدار {arabicNumber(appVersion())}</Text>
+        <PrimaryButton
+          label={checkingUpdate ? "جارٍ التحقق…" : "التحقق من التحديثات"}
+          disabled={checkingUpdate}
+          onPress={() => {
+            setCheckingUpdate(true);
+            setUpdateMessage(null);
+            void checkGithubUpdateDetailed()
+              .then((result) => {
+                if (result.status === "update") {
+                  setAvailableUpdate(result.update);
+                  setUpdateMessage(`يتوفر إصدار جديد: ${arabicNumber(result.update.latest)}`);
+                } else if (result.status === "upToDate") {
+                  setAvailableUpdate(null);
+                  setUpdateMessage("أنت تستخدم أحدث إصدار.");
+                } else {
+                  setUpdateMessage("تعذّر التحقق من التحديثات الآن.");
+                }
+              })
+              .finally(() => setCheckingUpdate(false));
+          }}
+        />
+        {updateMessage ? <Text accessibilityLiveRegion="polite" style={styles.message}>{updateMessage}</Text> : null}
+        {availableUpdate ? (
+          <PrimaryButton
+            label={availableUpdate.apkUrl ? `تحميل الإصدار ${arabicNumber(availableUpdate.latest)}` : "فتح صفحة الإصدار"}
+            onPress={() => void Linking.openURL(availableUpdate.apkUrl ?? availableUpdate.url)}
+          />
+        ) : null}
         <Text style={styles.hint}>الموقع والإعدادات تبقى على الجهاز. مواقيت الصلاة حسب الطريقة والمذهب المختارين.</Text>
       </ScrollView>
 

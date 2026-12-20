@@ -5,7 +5,13 @@ export type UpdateInfo = {
   latest: string;
   current: string;
   url: string;
+  apkUrl?: string;
 };
+
+export type UpdateCheckResult =
+  | { status: "update"; update: UpdateInfo }
+  | { status: "upToDate" }
+  | { status: "unavailable" };
 
 export function appVersion(): string {
   return Constants.expoConfig?.version ?? "1.0.0";
@@ -23,7 +29,7 @@ function parseVersion(tag: string): number[] {
   return tag.replace(/^v/i, "").split(".").map((part) => Number(part) || 0);
 }
 
-function isNewer(remote: string, local: string): boolean {
+export function isNewerVersion(remote: string, local: string): boolean {
   const a = parseVersion(remote);
   const b = parseVersion(local);
   const len = Math.max(a.length, b.length);
@@ -36,23 +42,53 @@ function isNewer(remote: string, local: string): boolean {
   return false;
 }
 
-/** Optional GitHub Releases check for sideloaded APKs. No-op without extra.githubOwner/Repo. */
-export async function checkGithubUpdate(): Promise<UpdateInfo | null> {
-  if (Platform.OS === "web") return null;
+type GithubReleaseResponse = {
+  tag_name?: string;
+  html_url?: string;
+  assets?: { name?: string; browser_download_url?: string }[];
+};
+
+/** Detailed GitHub Releases check for sideloaded APKs. */
+export async function checkGithubUpdateDetailed(): Promise<UpdateCheckResult> {
+  if (Platform.OS === "web") return { status: "unavailable" };
   const github = githubConfig();
-  if (!github) return null;
+  if (!github) return { status: "unavailable" };
   const current = appVersion();
   try {
     const response = await fetch(
       `https://api.github.com/repos/${github.owner}/${github.repo}/releases/latest`,
       { headers: { Accept: "application/vnd.github+json" } },
     );
-    if (!response.ok) return null;
-    const data = (await response.json()) as { tag_name?: string; html_url?: string };
+    if (!response.ok) return { status: "unavailable" };
+    const data = (await response.json()) as GithubReleaseResponse;
     const latest = data.tag_name?.replace(/^v/i, "");
-    if (!latest || !data.html_url || !isNewer(latest, current)) return null;
-    return { latest, current, url: data.html_url };
+    if (!latest || !data.html_url) return { status: "unavailable" };
+    if (!isNewerVersion(latest, current)) return { status: "upToDate" };
+    const apkAsset =
+      Platform.OS === "android"
+        ? data.assets?.find(
+            (asset) =>
+              typeof asset.name === "string" &&
+              asset.name.toLowerCase().endsWith(".apk") &&
+              typeof asset.browser_download_url === "string",
+          )
+        : undefined;
+    return {
+      status: "update",
+      update: {
+        latest,
+        current,
+        url: data.html_url,
+        apkUrl: apkAsset?.browser_download_url,
+      },
+    };
   } catch {
-    return null;
+    return { status: "unavailable" };
   }
+}
+
+/** Optional GitHub Releases check for sideloaded APKs. No-op without extra.githubOwner/Repo. */
+export async function checkGithubUpdate(): Promise<UpdateInfo | null> {
+  const result = await checkGithubUpdateDetailed();
+  return result.status === "update" ? result.update : null;
 }

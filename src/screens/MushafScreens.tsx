@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,7 +25,7 @@ import { MushafSheet } from "../MushafSheet";
 import { openMushaf } from "../navigationRef";
 import { juzEntries, juzTitle, pageCount, searchQuranPages, surahForPage, surahs } from "../quran";
 import { fonts, mushafPalettes, rtl, type ThemeColors } from "../theme";
-import type { MushafTheme } from "../types";
+import type { MushafTheme, MushafWeight } from "../types";
 import type { RootStackParamList } from "../navigation";
 
 const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
@@ -36,6 +37,13 @@ const mushafThemeLabels: Record<MushafTheme, string> = {
   sepia: "دافئ",
   night: "ليلي",
 };
+const mushafWeightOrder: MushafWeight[] = ["normal", "medium", "bold"];
+const mushafWeightLabels: Record<MushafWeight, string> = {
+  normal: "عادي",
+  medium: "أوضح",
+  bold: "عريض",
+};
+const zoomLevels = [1, 1.35, 1.7] as const;
 
 type IndexTab = "surahs" | "juz" | "verses" | "bookmarks";
 
@@ -230,18 +238,26 @@ function MushafReader({ initialPage }: { initialPage: number }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const mushafTheme: MushafTheme = settings.mushafTheme ?? "paper";
+  const mushafWeight: MushafWeight = settings.mushafWeight ?? "medium";
   const palette = mushafPalettes[mushafTheme];
   const cycleMushafTheme = () => {
     const next = mushafThemeOrder[(mushafThemeOrder.indexOf(mushafTheme) + 1) % mushafThemeOrder.length];
     updateSettings({ mushafTheme: next });
   };
+  const cycleMushafWeight = () => {
+    const next = mushafWeightOrder[(mushafWeightOrder.indexOf(mushafWeight) + 1) % mushafWeightOrder.length];
+    updateSettings({ mushafWeight: next });
+  };
   const { width, height } = useWindowDimensions();
   const [pagerHeight, setPagerHeight] = useState(0);
   const [toolbarVisible, setToolbarVisible] = useState(true);
+  const [zoomIndex, setZoomIndex] = useState(0);
+  const [trackWidth, setTrackWidth] = useState(1);
   const listRef = useRef<FlatList<number>>(null);
   const [page, setPage] = useState(initialPage);
   const bookmarked = settings.bookmarks.includes(page);
   const pageRef = useRef(page);
+  const zoom = zoomLevels[zoomIndex];
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: { item?: number }[] }) => {
     const next = viewableItems[0]?.item;
     if (typeof next !== "number" || next === pageRef.current) return;
@@ -249,6 +265,14 @@ function MushafReader({ initialPage }: { initialPage: number }) {
     setPage(next);
     updateSettings({ lastPage: next });
   }, [updateSettings]);
+
+  const jumpToPage = useCallback((target: number) => {
+    const clamped = Math.min(pageCount, Math.max(1, Math.round(target)));
+    pageRef.current = clamped;
+    setPage(clamped);
+    updateSettings({ lastPage: clamped });
+    listRef.current?.scrollToOffset({ offset: (clamped - 1) * width, animated: false });
+  }, [updateSettings, width]);
 
   useEffect(() => {
     updateSettings({ lastPage: initialPage });
@@ -268,13 +292,17 @@ function MushafReader({ initialPage }: { initialPage: number }) {
   }, []);
 
   const landscape = width > height;
-  // Portrait: tall page. Landscape: fill screen width, then fit height without clipping width.
-  const sheetWidth = landscape
-    ? Math.max(120, width - 8)
+  const baseWidth = landscape
+    ? Math.max(240, width - 16)
     : Math.min(width - 4, 680);
+  const sheetWidth = Math.round(baseWidth * zoom);
+  // Portrait fits the full page cleanly. Landscape keeps a readable aspect ratio and scrolls vertically.
   const sheetHeight = landscape
-    ? Math.min(Math.max(120, pagerHeight - 8), sheetWidth * 1.55)
-    : Math.min(pagerHeight - 4, sheetWidth * 2.05);
+    ? Math.max(pagerHeight - 8, Math.round(sheetWidth * 1.42))
+    : Math.round(Math.min(pagerHeight - 4, baseWidth * 2.05) * zoom);
+  const needsScroll = landscape || zoom > 1;
+  const progressRatio = (page - 1) / Math.max(1, pageCount - 1);
+  const currentSurah = surahForPage(page);
 
   return (
     <SafeAreaView style={[styles.reader, { backgroundColor: palette.paper }]} edges={["top", "bottom", "left", "right"]}>
@@ -286,6 +314,7 @@ function MushafReader({ initialPage }: { initialPage: number }) {
         horizontal
         inverted={!I18nManager.isRTL}
         pagingEnabled
+        scrollEnabled={zoom === 1}
         showsHorizontalScrollIndicator={false}
         initialScrollIndex={initialPage - 1}
         getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
@@ -299,49 +328,126 @@ function MushafReader({ initialPage }: { initialPage: number }) {
         initialNumToRender={3}
         maxToRenderPerBatch={3}
         renderItem={({ item }) => (
-          <Pressable
-            onPress={() => setToolbarVisible((value) => !value)}
-            style={[styles.pageSlot, { width, height: pagerHeight }]}
-          >
-            {sheetHeight > 72 && <MushafSheet page={item} width={sheetWidth} height={sheetHeight} theme={mushafTheme} />}
-          </Pressable>
+          <View style={[styles.pageSlot, { width, height: pagerHeight }]}>
+            {sheetHeight > 72 && needsScroll ? (
+              <ScrollView
+                style={{ width, height: pagerHeight }}
+                contentContainerStyle={[styles.scrollPageContent, { minHeight: pagerHeight }]}
+                showsVerticalScrollIndicator={false}
+              >
+                <ScrollView
+                  horizontal
+                  scrollEnabled={zoom > 1}
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizontalZoomContent}
+                >
+                  <Pressable onPress={() => setToolbarVisible((value) => !value)}>
+                    <MushafSheet
+                      page={item}
+                      width={sheetWidth}
+                      height={sheetHeight}
+                      theme={mushafTheme}
+                      weight={mushafWeight}
+                    />
+                  </Pressable>
+                </ScrollView>
+              </ScrollView>
+            ) : sheetHeight > 72 ? (
+              <Pressable onPress={() => setToolbarVisible((value) => !value)}>
+                <MushafSheet
+                  page={item}
+                  width={sheetWidth}
+                  height={sheetHeight}
+                  theme={mushafTheme}
+                  weight={mushafWeight}
+                />
+              </Pressable>
+            ) : null}
+          </View>
         )}
       />
       {toolbarVisible ? (
-        <View style={[styles.toolbar, { backgroundColor: palette.paper }]}>
-          <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.toolbarButton}>
-            <Text style={[styles.tool, { color: palette.frame }]}>رجوع</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={cycleMushafTheme} style={styles.toolbarButton}>
-            <Text style={[styles.tool, { color: palette.frame }]}>{mushafThemeLabels[mushafTheme]}</Text>
-          </Pressable>
-          <Text
-            accessibilityLabel={`صفحة ${arabicNumber(page)} من ${arabicNumber(pageCount)}`}
-            accessibilityHint="اسحب يمينًا للصفحة التالية ويسارًا للسابقة"
-            accessibilityRole="adjustable"
-            accessibilityActions={[{ name: "increment", label: "الصفحة التالية" }, { name: "decrement", label: "الصفحة السابقة" }]}
-            onAccessibilityAction={({ nativeEvent }) => {
-              const next = page + (nativeEvent.actionName === "increment" ? 1 : -1);
-              if (next >= 1 && next <= pageCount) listRef.current?.scrollToIndex({ index: next - 1 });
-            }}
-            style={[styles.pageNumber, { color: palette.ink }]}
-          >
-            {arabicNumber(page)}
-          </Text>
+        <View
+          style={[
+            styles.floatingToolbar,
+            { backgroundColor: palette.paper, borderTopColor: palette.gold },
+          ]}
+        >
+          <View style={styles.scrubberHeader}>
+            <Text style={[styles.scrubberMeta, { color: palette.ink }]} numberOfLines={1}>
+              {`${currentSurah.name} · ${juzTitle(page)}`}
+            </Text>
+            <Text
+              accessibilityLabel={`صفحة ${arabicNumber(page)} من ${arabicNumber(pageCount)}`}
+              accessibilityHint="اسحب يمينًا للصفحة التالية ويسارًا للسابقة"
+              accessibilityRole="adjustable"
+              accessibilityActions={[{ name: "increment", label: "الصفحة التالية" }, { name: "decrement", label: "الصفحة السابقة" }]}
+              onAccessibilityAction={({ nativeEvent }) => {
+                const next = page + (nativeEvent.actionName === "increment" ? 1 : -1);
+                if (next >= 1 && next <= pageCount) jumpToPage(next);
+              }}
+              style={[styles.pageNumber, { color: palette.ink }]}
+            >
+              {`${arabicNumber(page)} / ${arabicNumber(pageCount)}`}
+            </Text>
+          </View>
           <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: bookmarked }}
-            style={[styles.toolbarButton, styles.bookmarkButton]}
-            onPress={() =>
-              updateSettings({
-                bookmarks: bookmarked
-                  ? settings.bookmarks.filter((item) => item !== page)
-                  : [...settings.bookmarks, page].sort((a, b) => a - b),
-              })
-            }
+            accessibilityRole="adjustable"
+            accessibilityLabel="شريط التنقل بين الصفحات"
+            onLayout={({ nativeEvent }) => setTrackWidth(Math.max(1, nativeEvent.layout.width))}
+            onPress={({ nativeEvent }) => {
+              // RTL track: right side = page 1, left side = page 604.
+              const ratio = 1 - Math.min(1, Math.max(0, nativeEvent.locationX / trackWidth));
+              jumpToPage(1 + ratio * (pageCount - 1));
+            }}
+            style={styles.scrubberTouch}
           >
-            <Text style={[styles.tool, { color: palette.frame }]}>{bookmarked ? "محفوظة" : "حفظ"}</Text>
+            <View style={[styles.scrubberTrack, { backgroundColor: palette.surahFill }]}>
+              <View
+                style={[
+                  styles.scrubberFill,
+                  {
+                    backgroundColor: palette.frame,
+                    width: `${Math.round(progressRatio * 1000) / 10}%`,
+                  },
+                ]}
+              />
+            </View>
           </Pressable>
+          <View style={styles.toolbarRow}>
+            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.toolbarButton}>
+              <Text style={[styles.tool, { color: palette.frame }]}>رجوع</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={cycleMushafTheme} style={styles.toolbarButton}>
+              <Text style={[styles.tool, { color: palette.frame }]}>{mushafThemeLabels[mushafTheme]}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={cycleMushafWeight} style={styles.toolbarButton}>
+              <Text style={[styles.tool, { color: palette.frame }]}>{mushafWeightLabels[mushafWeight]}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setZoomIndex((index) => (index + 1) % zoomLevels.length)}
+              style={styles.toolbarButton}
+            >
+              <Text style={[styles.tool, { color: palette.frame }]}>{`${arabicNumber(zoom)}×`}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: bookmarked }}
+              style={styles.toolbarButton}
+              onPress={() =>
+                updateSettings({
+                  bookmarks: bookmarked
+                    ? settings.bookmarks.filter((item) => item !== page)
+                    : [...settings.bookmarks, page].sort((a, b) => a - b),
+                })
+              }
+            >
+              <Text style={[styles.tool, { color: bookmarked ? palette.gold : palette.frame }]}>
+                {bookmarked ? "محفوظة" : "حفظ"}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
     </SafeAreaView>
@@ -400,13 +506,37 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   removeBookmarkText: { color: colors.danger, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
   empty: { ...rtl, color: colors.muted, paddingVertical: 24, fontFamily: fonts.body },
   reader: { flex: 1, backgroundColor: colors.card },
-  toolbar: { direction: "ltr", flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 44 },
-  toolbarButton: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "flex-start" },
-  bookmarkButton: { alignItems: "flex-end" },
-  pageNumber: { color: colors.greenDeep, fontSize: 17, fontWeight: "700", fontFamily: fonts.body },
-  tool: { color: colors.green, fontSize: 15, fontWeight: "600", fontFamily: fonts.body },
+  floatingToolbar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: 1,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 4,
+    opacity: 0.96,
+  },
+  scrubberHeader: {
+    direction: "ltr",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 4,
+  },
+  scrubberMeta: { fontSize: 13, fontFamily: fonts.body, flexShrink: 1 },
+  scrubberTouch: { paddingVertical: 8 },
+  scrubberTrack: { height: 6, borderRadius: 999, overflow: "hidden", alignItems: "flex-end" },
+  scrubberFill: { height: 6, borderRadius: 999 },
+  toolbarRow: { direction: "ltr", flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  toolbarButton: { flex: 1, minHeight: 38, justifyContent: "center", alignItems: "center" },
+  pageNumber: { fontSize: 14, fontWeight: "700", fontFamily: fonts.body },
+  tool: { fontSize: 14, fontWeight: "600", fontFamily: fonts.body },
   pager: { flex: 1 },
   pageSlot: { alignItems: "center", justifyContent: "center" },
+  scrollPageContent: { alignItems: "center", justifyContent: "center", paddingBottom: 110 },
+  horizontalZoomContent: { alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.85 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(13,40,24,0.45)", justifyContent: "center", padding: 24 },
   modalSheet: { backgroundColor: colors.card, borderRadius: 16, padding: 16, gap: 10 },
